@@ -120,7 +120,8 @@ module SiteSchema =
             fieldAs "CommentsProvider" (fun (s: SiteConfig) -> s.CommentsProvider) { withSchema (Schema.option commentsProvider) }
             fieldAs "ExampleContext" (fun (s: SiteConfig) -> s.ExampleContext) { withSchema (Schema.option Schema.bool) }
             fieldAs "ExampleStatusBadges" (fun (s: SiteConfig) -> s.ExampleStatusBadges) { withSchema (Schema.option Schema.bool) }
-            construct (fun repoUrl sourceUrlPattern sourceBranch siteName logoText logoPath logoDarkPath logoThemes showSiteName stylesheet headHtml themes navigation fsharpPrelude commentsProvider exampleContext exampleStatusBadges ->
+            fieldAs "BlogFeedFullContent" (fun (s: SiteConfig) -> s.BlogFeedFullContent) { withSchema (Schema.option Schema.bool) }
+            construct (fun repoUrl sourceUrlPattern sourceBranch siteName logoText logoPath logoDarkPath logoThemes showSiteName stylesheet headHtml themes navigation fsharpPrelude commentsProvider exampleContext exampleStatusBadges blogFeedFullContent ->
                 { RepoUrl = repoUrl
                   SourceUrlPattern = sourceUrlPattern
                   SourceBranch = sourceBranch
@@ -137,7 +138,8 @@ module SiteSchema =
                   FSharpPrelude = fsharpPrelude
                   CommentsProvider = commentsProvider
                   ExampleContext = exampleContext
-                  ExampleStatusBadges = exampleStatusBadges })
+                  ExampleStatusBadges = exampleStatusBadges
+                  BlogFeedFullContent = blogFeedFullContent })
         }
 
     /// The `.livedocs/config.json` spelling of `SiteConfig`: camelCase keys, every one optional.
@@ -168,7 +170,8 @@ module SiteSchema =
             field _.CommentsProvider { withSchema (Schema.option commentsProvider |> Schema.mayOmit) }
             field (fun (s: SiteConfig) -> s.ExampleContext) { withSchema (Schema.option Schema.bool |> Schema.mayOmit) }
             field (fun (s: SiteConfig) -> s.ExampleStatusBadges) { withSchema (Schema.option Schema.bool |> Schema.mayOmit) }
-            construct (fun repoUrl sourceUrlPattern sourceBranch siteName logoText logoPath logoDarkPath logoThemes showSiteName stylesheet headHtml themes navigation fsharpPrelude commentsProvider exampleContext exampleStatusBadges ->
+            field (fun (s: SiteConfig) -> s.BlogFeedFullContent) { withSchema (Schema.option Schema.bool |> Schema.mayOmit) }
+            construct (fun repoUrl sourceUrlPattern sourceBranch siteName logoText logoPath logoDarkPath logoThemes showSiteName stylesheet headHtml themes navigation fsharpPrelude commentsProvider exampleContext exampleStatusBadges blogFeedFullContent ->
                 { RepoUrl = repoUrl
                   SourceUrlPattern = sourceUrlPattern
                   SourceBranch = sourceBranch
@@ -185,7 +188,8 @@ module SiteSchema =
                   FSharpPrelude = fsharpPrelude
                   CommentsProvider = commentsProvider
                   ExampleContext = exampleContext
-                  ExampleStatusBadges = exampleStatusBadges })
+                  ExampleStatusBadges = exampleStatusBadges
+                  BlogFeedFullContent = blogFeedFullContent })
         }
 
     let contentMetadata : Schema<ContentMetadata> =

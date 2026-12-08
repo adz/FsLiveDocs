@@ -98,9 +98,10 @@ module SiteBuilder =
 
     /// Builds the Atom feed. Links are relative to the feed's own location (`blog/feed.xml`), which
     /// feed readers resolve against the URL they fetched the feed from.
-    let internal blogFeed (pages: ContentPage list) =
+    let internal blogFeed (config: SiteConfig) (pages: ContentPage list) =
         let index = Blog.buildPostIndex true pages
         let encode = Net.WebUtility.HtmlEncode
+        let title = config.SiteName |> Option.filter (not << String.IsNullOrWhiteSpace) |> Option.defaultValue "Blog"
         let updated =
             index.ByDateDesc
             |> List.tryHead
@@ -111,13 +112,19 @@ module SiteBuilder =
             index.ByDateDesc
             |> List.map (fun post ->
                 let date = post.Metadata.Date.Value.ToString("yyyy-MM-dd") + "T00:00:00Z"
+                let href = "../" + encode post.OutputPath
+                let content =
+                    if config.BlogFeedFullContent = Some true then
+                        // The HTML's relative links and images are relative to the original post.
+                        "<content type=\"html\" xml:base=\"" + href + "\">" + encode post.ContentHtml + "</content>"
+                    else ""
                 "<entry><title>" + encode post.Metadata.Title + "</title>"
                 + "<id>urn:fslivedocs:post:" + encode post.OutputPath + "</id>"
-                + "<link rel=\"alternate\" type=\"text/html\" href=\"../" + encode post.OutputPath + "\"/>"
+                + "<link rel=\"alternate\" type=\"text/html\" href=\"" + href + "\"/>"
                 + "<updated>" + date + "</updated><published>" + date + "</published>"
-                + "<summary>" + encode (Blog.excerpt post) + "</summary></entry>")
+                + "<summary>" + encode (Blog.excerpt post) + "</summary>" + content + "</entry>")
             |> String.concat ""
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Blog</title>"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>" + encode title + "</title>"
         + "<id>urn:fslivedocs:blog-feed</id><updated>" + updated + "</updated>"
         + "<link rel=\"self\" type=\"application/atom+xml\" href=\"feed.xml\"/><link rel=\"alternate\" type=\"text/html\" href=\"index.html\"/>"
         + entries + "</feed>"
@@ -125,7 +132,7 @@ module SiteBuilder =
     /// Writes the generated blog pages through the caller's page renderer, so they share the site
     /// layout, theme, navigation, and (for documentation sets) chrome of ordinary guide pages.
     /// Sites without dated posts get no blog output at all.
-    let private renderBlogOutputs (render: ContentPage -> string) outputDir (pages: ContentPage list) =
+    let private renderBlogOutputs (render: ContentPage -> string) outputDir config (pages: ContentPage list) =
         if not (Blog.buildPostIndex true pages).ByDateDesc.IsEmpty then
             let write (path: string) (text: string) =
                 let destination = Path.Combine(outputDir, path)
@@ -140,7 +147,7 @@ module SiteBuilder =
                       OutputPath = listing.Path
                       SectionOrder = Int32.MaxValue }
                 write listing.Path (render page)
-            write "blog/feed.xml" (blogFeed pages)
+            write "blog/feed.xml" (blogFeed config pages)
 
     /// <summary>Shared inputs for building the generated site.</summary>
     type SiteBuildContext = {
@@ -356,6 +363,7 @@ module SiteBuilder =
                         RootPath = context.RootPath + String.replicate depth "../"
                         SiteRootPath = context.SiteRootPath + String.replicate depth "../" })
             context.OutputDir
+            context.Config
             context.Pages
 
         // Render API docs - Multi-page approach
@@ -993,6 +1001,7 @@ module SiteBuilder =
                           RootPath = rootPath
                           SiteRootPath = rootPath })
                 destination
+                config
                 (site.Sets |> List.collect _.Pages)
 
     /// <summary>Builds one shared shell containing all configured documentation sets.</summary>

@@ -55,6 +55,7 @@ type SiteConfig = {
     ExampleContext: bool option
     /// <summary>Hide example status badges in HTML when false.</summary>
     ExampleStatusBadges: bool option
+    BlogFeedFullContent: bool option
 }
 
 and GiscusSettings = {
@@ -88,7 +89,8 @@ module SiteConfig =
           FSharpPrelude = None
           CommentsProvider = None
           ExampleContext = None
-          ExampleStatusBadges = None }
+          ExampleStatusBadges = None
+          BlogFeedFullContent = None }
 
 /// Constructs source-control URLs shared by Markdown links and API member links.
 module SourceUrl =

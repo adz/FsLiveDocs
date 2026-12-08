@@ -582,6 +582,7 @@ module ReleaseCapsuleTests =
             CommentsProvider = None
             ExampleContext = None
             ExampleStatusBadges = None
+            BlogFeedFullContent = None
         }
 
     let private inputs () =
@@ -1536,7 +1537,8 @@ module ContentProviderTests =
               FSharpPrelude = None
               CommentsProvider = None
               ExampleContext = None
-              ExampleStatusBadges = None }
+              ExampleStatusBadges = None
+              BlogFeedFullContent = None }
         let diagnostics = ContentProvider.createLinkDiagnostics ()
 
         let pages =
@@ -2354,6 +2356,7 @@ module SiteBuilderTests =
             CommentsProvider = None
             ExampleContext = None
             ExampleStatusBadges = None
+            BlogFeedFullContent = None
         }
 
         SiteBuilder.build {
@@ -3004,7 +3007,8 @@ module DocumentationSetTests =
           FSharpPrelude = None
           CommentsProvider = None
           ExampleContext = None
-          ExampleStatusBadges = None }
+          ExampleStatusBadges = None
+          BlogFeedFullContent = None }
 
     let private configured id title source path projects isDefault sidebar api prelude : DocsSetConfig =
         { Id = id
@@ -3467,7 +3471,8 @@ module DocumentationSetTests =
         let siteWithSourceLinks =
             { site with
                 SourceUrlPattern = Some "https://bitbucket.org/org/repo/src/{branch}/{path}"
-                SourceBranch = Some "master" }
+                SourceBranch = Some "master"
+                BlogFeedFullContent = Some true }
 
         ReleaseCapsule.createWithDocsSets capsule "revision" "0.5.0" api semantic siteWithSourceLinks [ set ] [ page ] []
         |> ignore
@@ -3480,6 +3485,7 @@ module DocumentationSetTests =
         Assert.Equal(Some "open System", content.DocsSets.Head.FSharpPrelude)
         Assert.Equal(Some "https://bitbucket.org/org/repo/src/{branch}/{path}", content.Site.SourceUrlPattern)
         Assert.Equal(Some "master", content.Site.SourceBranch)
+        Assert.Equal(Some true, content.Site.BlogFeedFullContent)
 
         let materialized = Path.Combine(root, "materialized")
         let capturedPackage, capturedSemantic, capturedContent =
@@ -3622,20 +3628,24 @@ module DocumentationSetTests =
         Assert.Equal(None, content.Site.ExampleStatusBadges)
         Assert.Equal(None, content.Pages.Head.Metadata.ExampleContext)
 
-    [<Fact>]
-    let ``content schema five migrates missing status badge switch`` () =
+    [<Theory>]
+    [<InlineData(5)>]
+    [<InlineData(6)>]
+    let ``recent content schemas migrate missing site switches`` (version: int) =
         let fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "content-schema-2.json")
         let root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText fixture).AsObject()
-        root["SchemaVersion"] <- System.Text.Json.Nodes.JsonValue.Create(5)
+        root["SchemaVersion"] <- System.Text.Json.Nodes.JsonValue.Create(version)
         let metadata = root["Pages"].AsArray().[0].["Metadata"].AsObject()
         for name in [ "Date"; "Category"; "Summary"; "Slug"; "Series"; "SeriesOrder"; "BlogList"; "ExampleContext" ] do metadata[name] <- null
         metadata["Tags"] <- System.Text.Json.Nodes.JsonArray()
         for name in [ "Draft"; "Comments" ] do metadata[name] <- System.Text.Json.Nodes.JsonValue.Create(false)
         let site = root["Site"].AsObject()
         for name in [ "CommentsProvider"; "SourceUrlPattern"; "SourceBranch"; "ExampleContext" ] do site[name] <- null
-        let capsule = writeLegacyContentCapsule 5 (Text.Encoding.UTF8.GetBytes(root.ToJsonString()))
+        if version = 6 then site["ExampleStatusBadges"] <- System.Text.Json.Nodes.JsonValue.Create(false)
+        let capsule = writeLegacyContentCapsule version (Text.Encoding.UTF8.GetBytes(root.ToJsonString()))
         let _, _, _, content, _ = ReleaseCapsule.load capsule
-        Assert.Equal(None, content.Site.ExampleStatusBadges)
+        Assert.Equal((if version = 6 then Some false else None), content.Site.ExampleStatusBadges)
+        Assert.Equal(None, content.Site.BlogFeedFullContent)
 
     [<Fact>]
     let ``content schema two fixture migrates with explicit blog defaults`` () =
@@ -3812,18 +3822,23 @@ module BlogTests =
         Assert.DoesNotContain("verified", Blog.excerpt page)
         Assert.Equal(1, Blog.estimatedReadingMinutes page)
 
-    [<Fact>]
-    let ``generated blog pages use the site layout relative links and a relative feed`` () =
+    [<Theory>]
+    [<InlineData("{}", false)>]
+    [<InlineData("{\"blogFeedFullContent\":false}", false)>]
+    [<InlineData("{\"blogFeedFullContent\":true}", true)>]
+    let ``generated blog pages use the site layout relative links and a relative feed`` (settings: string) (fullContent: bool) =
         let outputDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))
+        let config = Json.deserialize (Json.compile SiteSchema.siteConfigFile) settings
+        let bodyHtml = "<p><a href=\"../about.html\">Full &amp; formatted body.</a></p>"
         let posts =
             [ for day in 1 .. 12 ->
                 let page = post $"Post{day}" $"2026-01-{day:D2}" false (if day <= 2 then Some "Guide" else None) (if day <= 2 then Some day else None)
-                { page with OutputPath = $"blog/post{day}.html"; Markdown = $"Body of post {day}." } ]
+                { page with OutputPath = $"blog/post{day}.html"; Markdown = $"Body of post {day}."; ContentHtml = bodyHtml } ]
 
         SiteBuilder.build {
             Pages = posts
             Package = { Version = "1.0"; Entities = []; Scenarios = []; Packages = [] ; Organization = ApiOrganizationModel.empty }
-            Config = { blogSiteConfig with SiteName = Some "Layout Marker Site" }
+            Config = { config with SiteName = Some "Layout Marker Site & Co" }
             Versions = []
             Theme = "light"
             RootPath = ""
@@ -3853,7 +3868,18 @@ module BlogTests =
         Assert.Contains("<link rel=\"self\" type=\"application/atom+xml\" href=\"feed.xml\"/>", feed)
         Assert.Contains("<updated>2026-01-12T00:00:00Z</updated>", feed)
         Assert.DoesNotContain("href=\"/", feed)
-        Xml.Linq.XDocument.Parse(feed) |> ignore
+        let atom = Xml.Linq.XNamespace.Get("http://www.w3.org/2005/Atom")
+        let root = Xml.Linq.XDocument.Parse(feed).Root
+        Assert.Equal("Layout Marker Site & Co", root.Element(atom + "title").Value)
+        let entry = root.Element(atom + "entry")
+        Assert.Equal("Body of post 12.", entry.Element(atom + "summary").Value)
+        let content = entry.Element(atom + "content")
+        if fullContent then
+            Assert.Equal("html", content.Attribute(Xml.Linq.XName.Get("type")).Value)
+            Assert.Equal("../blog/post12.html", content.Attribute(Xml.Linq.XNamespace.Xml + "base").Value)
+            Assert.Equal(bodyHtml, content.Value)
+        else
+            Assert.Null(content)
 
     [<Fact>]
     let ``blog frontmatter parses all optional metadata`` () =

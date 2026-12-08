@@ -16,12 +16,12 @@ module ReleaseCapsule =
     [<Literal>]
     let ManifestSchemaVersion = 1
 
-    /// Schema 4 adds configurable source URL patterns and branches.
+    /// Schema 7 adds an opt-in for full blog feed content.
     [<Literal>]
-    let ContentSchemaVersion = 6
+    let ContentSchemaVersion = 7
 
     /// Content schema versions this renderer reads. Older versions are migrated; unknown versions are rejected.
-    let supportedContentSchemaVersions = set [ 1; 2; 3; 4; 5; 6 ]
+    let supportedContentSchemaVersions = set [ 1; 2; 3; 4; 5; 6; 7 ]
 
     [<Literal>]
     let HistoryIndexSchemaVersion = 1
@@ -50,6 +50,16 @@ module ReleaseCapsule =
             for name, value in defaults do
                 if not (metadata.ContainsKey name) then metadata[name] <- value
 
+        let private decodeMigrated (root: Nodes.JsonObject) : ReleaseContentArtifact =
+            match root["Site"] with
+            | :? Nodes.JsonObject as site -> site["BlogFeedFullContent"] <- null
+            | _ -> invalidOp "Content is missing Site."
+            root["SchemaVersion"] <- Nodes.JsonValue.Create(ContentSchemaVersion)
+            Json.deserialize (Json.compile ReleaseSchema.releaseContentArtifact) (root.ToJsonString())
+
+        let migrateV6 (bytes: byte array) =
+            Nodes.JsonNode.Parse(bytes) :?> Nodes.JsonObject |> decodeMigrated
+
         let private addExampleContextDefaults (root: Nodes.JsonObject) =
             match root["Site"] with
             | :? Nodes.JsonObject as site ->
@@ -69,8 +79,7 @@ module ReleaseCapsule =
             match root["Site"] with
             | :? Nodes.JsonObject as site -> site["ExampleStatusBadges"] <- null
             | _ -> invalidOp "Content is missing Site."
-            root["SchemaVersion"] <- Nodes.JsonValue.Create(ContentSchemaVersion)
-            Json.deserialize (Json.compile ReleaseSchema.releaseContentArtifact) (root.ToJsonString())
+            decodeMigrated root
 
         let migrateV4 (bytes: byte array) : ReleaseContentArtifact =
             let root =
@@ -78,8 +87,7 @@ module ReleaseCapsule =
                 | :? Nodes.JsonObject as value -> value
                 | _ -> invalidOp "Content schema 4 payload must be an object."
             addExampleContextDefaults root
-            root["SchemaVersion"] <- Nodes.JsonValue.Create(ContentSchemaVersion)
-            Json.deserialize (Json.compile ReleaseSchema.releaseContentArtifact) (root.ToJsonString())
+            decodeMigrated root
 
         /// Schema 2 had documentation sets but predated blog metadata. Do not depend on
         /// Json.NET's treatment of absent record fields: write every default before current-schema decoding.
@@ -106,9 +114,7 @@ module ReleaseCapsule =
                 addSourceUrlDefaults site
             | _ -> invalidOp "Content schema 2 is missing Site."
             addExampleContextDefaults root
-
-            root["SchemaVersion"] <- Nodes.JsonValue.Create(ContentSchemaVersion)
-            Json.deserialize (Json.compile ReleaseSchema.releaseContentArtifact) (root.ToJsonString())
+            decodeMigrated root
 
         /// Schema 3 predates configurable source URLs. Add the absent fields explicitly before
         /// strict current-schema deserialization, preserving the legacy RepoUrl fallback.
@@ -123,8 +129,7 @@ module ReleaseCapsule =
             | :? Nodes.JsonObject as site -> addSourceUrlDefaults site
             | _ -> invalidOp "Content schema 3 is missing Site."
             addExampleContextDefaults root
-            root["SchemaVersion"] <- Nodes.JsonValue.Create(ContentSchemaVersion)
-            Json.deserialize (Json.compile ReleaseSchema.releaseContentArtifact) (root.ToJsonString())
+            decodeMigrated root
 
         [<CLIMutable>]
         type ContentPageV1 =
@@ -184,6 +189,7 @@ module ReleaseCapsule =
                     addSourceUrlDefaults value
                     value["ExampleContext"] <- null
                     value["ExampleStatusBadges"] <- null
+                    value["BlogFeedFullContent"] <- null
                     value
                 | _ -> invalidOp "Content schema 1 Site must be an object."
             let site = Json.deserialize siteConfigCodec (siteNode.ToJsonString())
@@ -701,8 +707,9 @@ module ReleaseCapsule =
         // version's shape, then migrate supported older versions with a small deterministic step.
         let content =
             match manifest.Content.SchemaVersion with
-            | 6 -> deserializeWith contentCodec contentBytes
+            | ContentSchemaVersion -> deserializeWith contentCodec contentBytes
             | 5 -> LegacyContent.migrateV5 contentBytes
+            | 6 -> LegacyContent.migrateV6 contentBytes
             | 4 -> LegacyContent.migrateV4 contentBytes
             | 3 -> LegacyContent.migrateV3 contentBytes
             | 2 -> LegacyContent.migrateV2 contentBytes

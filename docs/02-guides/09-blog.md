@@ -52,7 +52,9 @@ A build generates these pages from every non-draft post. They use the same layou
 | `blog/tags/<tag>.html` | Every post with that tag, newest first. |
 | `blog/category/<category>.html` | Every post in that category, newest first. |
 | `blog/series/<series>.html` | A series' posts in order, labeled "Part n of m". |
-| `blog/feed.xml` | An Atom feed of every post. |
+| `blog/feed.xml` | An Atom feed of every post, titled with the configured `siteName` (or `Blog` if unset). |
+
+The feed includes only summaries by default. Set `"blogFeedFullContent": true` in `.livedocs/config.json` to also include the rendered body of each post, without the site layout or comment widget. Feed readers may omit interactive embeds; each entry links to the original post.
 
 Tag, category, and series names are lower-cased in these paths. Numbered pages such as `blog/page/2/` shift as you publish, so link to posts, not to listing pages.
 
